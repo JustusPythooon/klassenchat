@@ -18,22 +18,66 @@ async function ensureBucket(){const {data}=await supabase.storage.listBuckets();
 function hash(password,salt=crypto.randomBytes(16).toString('hex')){return {salt,hash:crypto.scryptSync(password,salt,64).toString('hex')}}
 function seed(){let changed=false;if(!db.classes.length){db.classes.push({id:1,name:'8A',ownerId:null,createdAt:new Date().toISOString()});db.classes.push({id:2,name:'10B',ownerId:null,createdAt:new Date().toISOString()});changed=true}const bootstrap=String(process.env.ADMIN_BOOTSTRAP_PASSWORD||'');if(!db.users.length&&bootstrap.length>=8){const h=hash(bootstrap),admin={id:1,name:'Administrator',passwordHash:h.hash,passwordSalt:h.salt,role:'admin',status:'active',lastSeen:Date.now(),createdAt:new Date().toISOString()};db.users.push(admin);const cls=db.classes.find(c=>c.id===1);if(cls)cls.ownerId=admin.id;db.memberships.push({userId:admin.id,classId:1,role:'admin'});db.groups.push({id:1,name:'8A – Klassengruppe',ownerId:admin.id,createdAt:new Date().toISOString()});db.groupMembers.push({groupId:1,userId:admin.id,role:'owner'});changed=true}return changed}
 function addMinutes(time,mins){const [h,m]=String(time||'08:00').split(':').map(Number);let x=h*60+m+Number(mins||0);x=((x%1440)+1440)%1440;return String(Math.floor(x/60)).padStart(2,'0')+':'+String(x%60).padStart(2,'0')}
-function seedClassTimetable(classId,variant=0){
- const subjects=[
-  [['Mathematik','Herr Müller','204'],['Deutsch','Frau Weber','201'],['Englisch','Herr Klein','203'],['Biologie','Frau Lang','105'],['Sport','Herr Bauer','Turnhalle'],['Geschichte','Frau Roth','202']],
-  [['Deutsch','Frau Weber','201'],['Mathematik','Herr Müller','204'],['Physik','Herr Sommer','106'],['Kunst','Frau König','107'],['Englisch','Herr Klein','203'],['Musik','Frau Wolf','Aula']]
- ][variant%2];
- const dayStarts=[['08:00',[45,45,45,45,45,45],[10,15,20,15,10]],['08:00',[45,45,45,45,45,45],[15,10,20,15,15]],['08:15',[45,45,45,45,45,45],[10,20,15,25,10]],['08:00',[45,45,45,45,45,45],[15,10,20,15,15]],['08:00',[45,45,45,45,45,45],[10,15,20,15,10]]];
- for(let day=1;day<=5;day++){
-   let cur=dayStarts[day-1][0];
-   for(let period=1;period<=6;period++){
-     const x=subjects[(day-1+variant)%subjects.length][(period-1)%6];
-     const mins=dayStarts[day-1][1][period-1], end=addMinutes(cur,mins);
-     db.timetable.push({id:Date.now()+Math.random(),classId,day,period,startTime:cur,endTime:end,subject:x[0],teacher:x[1],room:x[2]});
-     cur=addMinutes(end,dayStarts[day-1][2][period-1]);
-   }
- }
+
+function seedClassTimetable(classId, variant = 0) {
+  const subjectSets = [
+    [
+      ['Mathematik', 'Herr Müller', '204'],
+      ['Deutsch', 'Frau Weber', '201'],
+      ['Englisch', 'Herr Klein', '203'],
+      ['Biologie', 'Frau Lang', '105'],
+      ['Sport', 'Herr Bauer', 'Turnhalle'],
+      ['Geschichte', 'Frau Roth', '202']
+    ],
+    [
+      ['Deutsch', 'Frau Weber', '201'],
+      ['Mathematik', 'Herr Müller', '204'],
+      ['Physik', 'Herr Sommer', '106'],
+      ['Kunst', 'Frau König', '107'],
+      ['Englisch', 'Herr Klein', '203'],
+      ['Musik', 'Frau Wolf', 'Aula']
+    ]
+  ];
+
+  const variantNumber = Math.abs(Number(variant) || 0);
+  const subjects = subjectSets[variantNumber % 2];
+
+  const dayStarts = [
+    ['08:00', [45,45,45,45,45,45], [10,15,20,15,10]],
+    ['08:00', [45,45,45,45,45,45], [15,10,20,15,15]],
+    ['08:15', [45,45,45,45,45,45], [10,20,15,25,10]],
+    ['08:00', [45,45,45,45,45,45], [15,10,20,15,15]],
+    ['08:00', [45,45,45,45,45,45], [10,15,20,15,10]]
+  ];
+
+  for (let day = 1; day <= 5; day++) {
+    const config = dayStarts[day - 1] || dayStarts[0];
+    let cur = config[0];
+
+    for (let period = 1; period <= 6; period++) {
+      const subjectIndex = (day - 1 + variantNumber) % subjects.length;
+      const x = subjects[subjectIndex] || subjects[0];
+
+      const mins = Number(config[1][period - 1] || 45);
+      const end = addMinutes(cur, mins);
+
+      db.timetable.push({
+        id: Date.now() + Math.random(),
+        classId,
+        day,
+        period,
+        startTime: cur,
+        endTime: end,
+        subject: x[0],
+        teacher: x[1],
+        room: x[2]
+      });
+
+      cur = addMinutes(end, config[2][period - 1] ?? 15);
+    }
+  }
 }
+
 function migrateTimetableTimes(){
  for(const t of db.timetable){
    if(t.startTime&&t.endTime)continue;
